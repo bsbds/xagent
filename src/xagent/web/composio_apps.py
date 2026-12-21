@@ -140,6 +140,8 @@ _SALESFORCE_HOST_RE = re.compile(
 _VISIBLE_ASCII_RE = re.compile(r"[!-~]+")
 
 QUICKBOOKS_TOOL_VERSION = "20261214_00"
+QUICKBOOKS_ACCOUNTING_SCOPE = "com.intuit.quickbooks.accounting"
+QUICKBOOKS_WRITES_ENV = "QUICKBOOKS_MANAGED_WRITES"
 QUICKBOOKS_READ_ONLY_ENV = "QUICKBOOKS_READ_ONLY"
 
 
@@ -348,7 +350,7 @@ COMPOSIO_APPS: dict[str, ComposioApp] = {
         auth_config_env=COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID_ENV,
         toolkit_slug=QUICKBOOKS_APP_ID,
         connect_guidance={
-            "before_connect": "New QuickBooks Online connections are read-only. You can view company details, query records and run reports.",
+            "before_connect": "QuickBooks Online can read records, run reports, create customers and invoices, and email invoices with confirmation. Reconnect a read-only account to enable these writes.",
             "not_connected": "QuickBooks was not connected. Choose a QuickBooks Online company you can access and try again.",
         },
         web_start=True,
