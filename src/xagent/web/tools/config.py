@@ -82,9 +82,11 @@ from ...core.tools.core.web_content import get_trusted_proxy_url
 from ...core.utils.public_http_transport import create_public_async_client
 from .. import zoho_desk_oauth
 from ..composio_apps import (
+    QUICKBOOKS_ACCOUNTING_SCOPE,
     QUICKBOOKS_APP_ID,
     QUICKBOOKS_READ_ONLY_ENV,
     QUICKBOOKS_REALM_ID_ENV,
+    QUICKBOOKS_WRITES_ENV,
     is_multi_account_app,
 )
 from ..services import shopify_store_locks
@@ -286,8 +288,9 @@ class _LegacyOAuthTokenResolution:
     # (the one ``access_token`` names) first; empty for every other grant.
     composio_accounts: tuple[ConnectedAccount, ...] = ()
     # The grant's UserOAuth.provider_user_id: the identity its connect
-    # verified (QuickBooks' realm, which its subprocess needs).
+    # verified (the QuickBooks account ID, or a legacy company ID).
     provider_user_id: str | None = None
+    grant_scope: str | None = None
 
 
 TokenResolverResult = ResolvedToken | Awaitable[ResolvedToken | None] | None
@@ -485,6 +488,7 @@ def _composio_grant_env(
     composio_user_id: str | None,
     connected_accounts: tuple[ConnectedAccount, ...] = (),
     provider_user_id: str | None = None,
+    grant_scope: str | None = None,
 ) -> dict[str, str]:
     """Env for a Composio-backed grant, which replaces the launch config's
     env_mapping: the grant holds Composio ids, not a provider token.
@@ -495,7 +499,7 @@ def _composio_grant_env(
     on the account it names. Every other grant passes none and launches
     exactly as before.
 
-    QuickBooks grants verified by account ID use managed reads. Numeric
+    QuickBooks grants verified by account ID use managed tools. Numeric
     company grants retain the existing proxy and write operations.
 
     A grant that cannot be proxied raises _OAuthInstanceUrlRequired, so it is
@@ -537,7 +541,10 @@ def _composio_grant_env(
         if not provider_user_id:
             raise _OAuthInstanceUrlRequired(env_key=QUICKBOOKS_REALM_ID_ENV)
         if provider_user_id == connected_account_id:
-            env[QUICKBOOKS_READ_ONLY_ENV] = "1"
+            if grant_scope == QUICKBOOKS_ACCOUNTING_SCOPE:
+                env[QUICKBOOKS_WRITES_ENV] = "1"
+            else:
+                env[QUICKBOOKS_READ_ONLY_ENV] = "1"
         else:
             env[QUICKBOOKS_REALM_ID_ENV] = provider_user_id
     return env
@@ -4592,6 +4599,7 @@ class WebToolConfig(BaseToolConfig):
         grant_token_type: str | None = None,
         composio_accounts: tuple[ConnectedAccount, ...] = (),
         provider_user_id: str | None = None,
+        grant_scope: str | None = None,
     ) -> Dict[str, Any]:
         from ..models.user_oauth import COMPOSIO_TOKEN_TYPE
 
@@ -4613,6 +4621,7 @@ class WebToolConfig(BaseToolConfig):
                         composio_user_id=instance_url,
                         connected_accounts=composio_accounts,
                         provider_user_id=provider_user_id,
+                        grant_scope=grant_scope,
                     )
                 )
                 # The subprocess runs on Composio's grant, so its tool calls are
@@ -5097,6 +5106,7 @@ class WebToolConfig(BaseToolConfig):
         instance_url = getattr(oauth_account, "instance_url", None)
         token_type = getattr(oauth_account, "token_type", None)
         provider_user_id = getattr(oauth_account, "provider_user_id", None)
+        grant_scope = getattr(oauth_account, "scope", None)
         oauth_db.commit()
         return _LegacyOAuthTokenResolution(
             access_token=access_token,
@@ -5104,6 +5114,7 @@ class WebToolConfig(BaseToolConfig):
             credential_present=True,
             token_type=token_type,
             provider_user_id=provider_user_id,
+            grant_scope=grant_scope,
         )
 
     def _resolve_shared_google_oauth_account(
@@ -5990,6 +6001,7 @@ class WebToolConfig(BaseToolConfig):
                         grant_token_type=legacy_token.token_type,
                         composio_accounts=legacy_token.composio_accounts,
                         provider_user_id=legacy_token.provider_user_id,
+                        grant_scope=legacy_token.grant_scope,
                     )
                     if serialized_slack_policy is not None:
                         transport_config.setdefault("env", {})[
